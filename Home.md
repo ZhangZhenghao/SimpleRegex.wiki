@@ -84,119 +84,206 @@
 
 # 实现
 
-Thompson在他1968年的论文当中介绍了多重状态的模拟。在他的框架当中，NFA的状态
+Thompson在他1968年的论文当中介绍了多重状态的模拟。在他的设想当中，NFA由短小精悍的机器码表示，状态的变化只是指令的调用。实际上，Thompson把正则表达式编译成了机器码。四十年之后，计算机速度变快了，机器码运行不再必要。下面的代码由Java语言实现，基本展示了编译正则表达式的过程。
 
 ## 实现：编译生成NFA
 
-第一步是把正则表达式编译成NFA。在C语言中，我们把NFA表示为关于状态的链接集合。
-```
-struct State
-{
-	int c;
-	State *out;
-	State *out1;
-	int lastlist;
-};
-```
-每个`State`可以表示以下NFA片段之一，具体取决于c的值。
+第一步是把正则表达式编译成NFA。在Java语言中，我们把NFA表示为关于状态的链接集合。
+
+NFA中的节点类型有三类：
 
 ![](https://swtch.com/~rsc/regexp/fig13.png)
 
-在`Thompson`的论文中，正则表达式的串联需要使用`.`，众所周知，`.`可是元字符，但是这样做会让编译的过程方便不少。
-编译器扫描表达式，同时维护一个保存NFA片段的栈。不断地把新的NFA片段加入栈中
+利用OOP中的多态，很容易实现。
 
 ```
-State*
-post2nfa(char *postfix)
-{
-	char *p;
-	Frag stack[1000], *stackp, e1, e2, e;
-	State *s;
+/**
+ * Abstract node
+ */
+abstract class Node {
+    public boolean match(char c) {
+        return false;
+    }
+    public boolean isMatched() {
+        return false;
+    }
+    public boolean isAlter() {
+        return false;
+    }
+    public void setOut(Node out) {
 
-	#define push(s) *stackp++ = s
-	#define pop()   *--stackp
+    }
+}
 
-	stackp = stack;
-	for(p=postfix; *p; p++){
-		switch(*p){
-		/* compilation cases, described below */
-		}
-	}
+/**
+ * Matched state node
+ */
+class MatchedNode extends Node {
+    @Override
+    public boolean isMatched() {
+        return true;
+    }
+}
 
-	e = pop();
-	patch(e.out, matchstate);
-	return e.start;
+/**
+ * Normal state node
+ */
+class SingleNode extends Node {
+    private char c;
+    public Node out;
+    public SingleNode(char c) {
+        this.c = c;
+    }
+    @Override
+    public boolean match(char c) {
+        return this.c == c;
+    }
+    @Override
+    public void setOut(Node out) {
+        this.out = out;
+    }
+}
+
+/**
+ * Split state node
+ */
+class SplitNode extends Node {
+    public Node out1, out2;
+    @Override
+    public boolean isAlter() {
+        return true;
+    }
+    @Override
+    public void setOut(Node out) {
+        this.out1 = out;
+    }
+    public SplitNode(Node out1, Node out2) {
+        this.out1 = out1;
+        this.out2 = out2;
+    }
 }
 ```
 
-###### 字符
-
-![](https://swtch.com/~rsc/regexp/fig14.png)
+在生成NFA的过程之中，我们需要保存很多的NFA片段，就用`Fragment`表示，Fragment只有一个入口节点，但是有很多的出口节点。在遇到连接操作的时候，我们把出口节点全部指向它们的下一个节点。
 
 ```
-default:
-	s = state(*p, NULL, NULL);
-	push(frag(s, list1(&s->out));
-	break;
-```
-###### 串联
-
-![](https://swtch.com/~rsc/regexp/fig15.png)
-
-```
-case '.':
-	e2 = pop();
-	e1 = pop();
-	patch(e1.out, e2.start);
-	push(frag(e1.start, e2.out));
-	break;
-```
-###### 并联
-
-![](https://swtch.com/~rsc/regexp/fig16.png)
+/**
+ * NFA fragment
+ */
+class Fragment {
+    public Node start;
+    public ArrayList<Node> ends = new ArrayList<>();
+    public Fragment(Node start) {
+        this.start = start;
+    }
+    public Fragment(Node start, ArrayList<Node> ends) {
+        this(start);
+        this.ends = ends;
+    }
+}
 
 ```
-case '|':
-	e2 = pop();
-	e1 = pop();
-	s = state(Split, e1.start, e2.start);
-	push(frag(s, append(e1.out, e2.out)));
-	break;
+
+正则表达式的编译类似于处理算术表达式，利用Dijkstra双栈法思想，一个栈存储NFA片段，另一个栈存储操作符。正则表达式和算术表达式存在一个巨大的差异就是正则表达式当中存在隐式操作符，而算术表达式中的操作符全部是显式的。因此，我们还需要第三个栈来存储符号栈中显式运算符的位置，好让程序判断在这个显式操作符之后是否存在一些隐式操作符。
+
+```
+/**
+ * compile Compile a regular expression string to a Thompson NFA
+ * @param exp Regular expression string
+ * @return Pattern
+ */
+public static Pattern compile(String exp) {
+    Stack<Fragment> fragStack = new Stack<>();
+    Stack<Character> opStack = new Stack<>();
+    Stack<Integer> opPosStack = new Stack<>();
+    for (int i = 0; i < exp.length(); i++) {
+        char c = exp.charAt(i);
+        switch (c) {
+            ...
+        }
+    }
+    ...
+    return pattern;
+}
+```
+###### 并联符号或者左括号
+
+
+在遇到`|`和`(`的时候，按照惯例，压入符号栈。
+
+```
+case '|': case '(': {
+    opStack.push(c);
+    opPosStack.push(i);
+    break;
+}
 ```
 ###### 匹配至多一个
 
 ![](https://swtch.com/~rsc/regexp/fig17.png)
 
 ```
-case '?':
-	e = pop();
-	s = state(Split, e.start, NULL);
-	push(frag(s, append(e.out, list1(&s->out1))));
-	break;
+case '?': {   // repeats zero or one
+    Fragment fragment = fragStack.pop();
+    SplitNode node = new SplitNode(fragment.start, null);
+    fragStack.push(new Fragment(node, append(fragment.ends, node)));
+    break;
+}
 ```
 ###### 匹配一个以上
 
 ![](https://swtch.com/~rsc/regexp/fig18.png)
 
 ```
-case '*':
-	e = pop();
-	s = state(Split, e.start, NULL);
-	patch(e.out, s);
-	push(frag(s, list1(&s->out1)));
-	break;
+case '+': {   // repeats one or more
+    Fragment fragment = fragStack.pop();
+    SplitNode node = new SplitNode(fragment.start, null);
+    patch(fragment.ends, node);
+    fragStack.push(new Fragment(fragment.start, append(new ArrayList<>(), node)));
+    break;
+}
 ```
 ###### 匹配任意个
 
 ![](https://swtch.com/~rsc/regexp/fig19.png)
 
 ```
-case '+':
-	e = pop();
-	s = state(Split, e.start, NULL);
-	patch(e.out, s);
-	push(frag(e.start, list1(&s->out1)));
-	break;
+case '*': {   // repeats any time
+    Fragment fragment = fragStack.pop();
+    SplitNode node = new SplitNode(fragment.start, null);
+    patch(fragment.ends, node);
+    fragStack.push(new Fragment(node, append(new ArrayList<>(), node)));
+    break;
+}
+```
+
+###### 处理`)`
+
+
+
+###### 字符
+
+单个字符节点：
+
+![](https://swtch.com/~rsc/regexp/fig14.png)
+
+![](https://swtch.com/~rsc/regexp/fig15.png)
+
+![](https://swtch.com/~rsc/regexp/fig16.png)
+
+在遇到字符的时候，除了生成一个NFA片段之外，还需要尝试
+
+```
+default: {                // character
+    SingleNode node = new SingleNode(c);
+    if (fragStack.empty() || !opPosStack.empty() && opPosStack.peek() == i-1) { // no implicit operator
+        fragStack.push(new Fragment(node, append(new ArrayList<>(), node)));
+    } else {                // has implicit connect operator
+        Fragment fragment = fragStack.pop();
+        patch(fragment.ends, node);
+        fragStack.push(new Fragment(fragment.start, append(new ArrayList<>(), node)));
+    }
+}
 ```
 
 ## 实现：模拟运行NFA
@@ -285,6 +372,3 @@ step(List *clist, int c, List *nlist)
 	}
 }
 ```
-
-# 参考文献
-1. Russ Cox, [Regular Expression Matching Can Be Simple And Fast (but is slow in Java, Perl, PHP, Python, Ruby, ...)](https://swtch.com/~rsc/regexp/regexp1.html)
